@@ -4,6 +4,15 @@ All notable changes to `anolis-provider-ezo` are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- A release appears only once all its files are attached. It used to be
+  published first, and `SHA256SUMS` left out the arm64 tarball until a later
+  step replaced it, so an arm64 install in between failed.
+- Releases no longer include `manifest.json` and `manifest-linux-arm64.json`.
+  `SHA256SUMS` has the same checksums, and now covers the config schema
+  files too.
+
 ### Documentation
 
 - `docs/health-metrics.md` documents each device's health counters. The
