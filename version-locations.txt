@@ -1,4 +1,4 @@
 # version-locations.txt for anolis-provider-ezo
 CMakeLists.txt:project\(.* VERSION ([0-9]+\.[0-9]+\.[0-9]+)
-vcpkg.json:"version": "([0-9]+\.[0-9]+\.[0-9]+)"
+vcpkg.json:"name": "anolis-provider-ezo",\n\s+"version": "([0-9]+\.[0-9]+\.[0-9]+)"
 
