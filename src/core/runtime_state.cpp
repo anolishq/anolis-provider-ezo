@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 
 #include "anolis/provider_sdk/claims.hpp"
@@ -564,7 +565,15 @@ void initialize(const ProviderConfig &config) {
 
         ActiveDevice device;
         device.spec = spec;
-        device.descriptor = build_descriptor(config, spec);
+        try {
+            device.descriptor = build_descriptor(config, spec);
+        } catch (const std::invalid_argument &e) {
+            // The claim key refuses the bus path (whitespace, or a symlink that
+            // resolves to a name with whitespace): exclude the device with
+            // why, as any other startup failure, not end the provider (#137).
+            state.excluded_devices.push_back(ExcludedDevice{spec, e.what()});
+            continue;
+        }
         device.capabilities = build_capabilities(config, spec.type);
         device.default_signal_ids = default_signal_ids_for_type(spec.type);
         device.startup_product_code = info.product_code;

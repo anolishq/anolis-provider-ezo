@@ -179,6 +179,20 @@ discovery:
                         "discovery.mode");
 }
 
+// The claim key cannot hold whitespace, so a bus path with any is refused
+// here, before startup, not by the provider exiting there (#137).
+TEST(ProviderConfigTest, RejectsABusPathWithWhitespace) {
+    expect_config_error(R"(
+hardware:
+  bus_path: "mock://a b"
+devices:
+  - id: ph0
+    type: ph
+    address: 0x63
+)",
+                        "bus_path");
+}
+
 TEST(ProviderConfigTest, RejectsDuplicateAddresses) {
     expect_config_error(R"(
 hardware:
