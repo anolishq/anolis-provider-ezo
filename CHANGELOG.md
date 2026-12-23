@@ -23,6 +23,11 @@ All notable changes to `anolis-provider-ezo` are documented in this file.
 
 ### Fixed
 
+- The compensation read-back that runs about once a minute (#146) no longer
+  runs inside the read that made it due (#190). It held up that read, and so
+  the runtime's poll, for the length of the read-back: one poll a minute
+  overran a 2500 ms interval. It now runs as its own job half a sample
+  interval later, between polls, and devices come due on different polls.
 - A bus that the host check passes but that fails to open at startup now
   excludes every configured device with the open failure as its reason, as an
   unmet host requirement does. Readiness reported no failed devices in that

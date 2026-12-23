@@ -13,12 +13,16 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <format>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <string>
+#include <thread>
 #include <utility>
 
 #include "anolis/provider_sdk/claims.hpp"
@@ -46,6 +50,80 @@ namespace {
 std::mutex g_mutex;
 RuntimeState g_state;
 std::shared_ptr<i2c::BusExecutor> g_executor;
+
+// Compensation checks run here, each half a sample interval after the read
+// that made it due, so no poll waits for one (#190). Its own lock: a check
+// takes g_mutex, and shutdown joins the worker without holding g_mutex.
+std::mutex g_compensation_mutex;
+std::condition_variable g_compensation_cv;
+std::map<std::string, std::chrono::steady_clock::time_point> g_compensation_due;
+bool g_compensation_stop = true;  // until initialize starts the worker
+std::thread g_compensation_worker;
+
+void run_compensation_checks() {
+    std::unique_lock<std::mutex> lock(g_compensation_mutex);
+    while (!g_compensation_stop) {
+        if (g_compensation_due.empty()) {
+            g_compensation_cv.wait(lock);
+            continue;
+        }
+        auto next = std::min_element(g_compensation_due.begin(), g_compensation_due.end(),
+                                     [](const auto &a, const auto &b) { return a.second < b.second; });
+        if (std::chrono::steady_clock::now() < next->second) {
+            g_compensation_cv.wait_until(lock, next->second);
+            continue;
+        }
+        const std::string device_id = next->first;
+        g_compensation_due.erase(next);
+        lock.unlock();
+        const i2c::Status check = check_compensation(device_id);
+        if (!check.is_ok()) {
+            logging::warning(std::format("compensation check failed for device '{}': {}", device_id, check.message));
+        }
+        lock.lock();
+    }
+}
+
+void start_compensation_worker() {
+    std::lock_guard<std::mutex> lock(g_compensation_mutex);
+    g_compensation_stop = false;
+    g_compensation_due.clear();
+    g_compensation_worker = std::thread(run_compensation_checks);
+}
+
+void stop_compensation_worker() {
+    {
+        std::lock_guard<std::mutex> lock(g_compensation_mutex);
+        g_compensation_stop = true;
+        g_compensation_due.clear();
+    }
+    g_compensation_cv.notify_all();
+    if (g_compensation_worker.joinable()) {
+        g_compensation_worker.join();
+    }
+}
+
+// Joins the worker at exit, before the state it uses is destroyed (statics are
+// destroyed in reverse order), when no shutdown() ran first.
+struct CompensationWorkerGuard {
+    CompensationWorkerGuard() = default;
+    CompensationWorkerGuard(const CompensationWorkerGuard &) = delete;
+    CompensationWorkerGuard &operator=(const CompensationWorkerGuard &) = delete;
+    CompensationWorkerGuard(CompensationWorkerGuard &&) = delete;
+    CompensationWorkerGuard &operator=(CompensationWorkerGuard &&) = delete;
+    ~CompensationWorkerGuard() { stop_compensation_worker(); }
+} g_compensation_worker_guard;
+
+void check_compensation_later(const std::string &device_id, std::chrono::milliseconds delay) {
+    {
+        std::lock_guard<std::mutex> lock(g_compensation_mutex);
+        if (g_compensation_stop) {
+            return;
+        }
+        g_compensation_due.emplace(device_id, std::chrono::steady_clock::now() + delay);
+    }
+    g_compensation_cv.notify_all();
+}
 
 constexpr int kMinQueryLatencyMs = 50;
 constexpr int kMinSampleIntervalMs = 50;
@@ -463,6 +541,7 @@ int stale_after_ms(const ProviderConfig &config) {
 }
 
 void shutdown() {
+    stop_compensation_worker();
     std::shared_ptr<i2c::BusExecutor> executor;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -595,6 +674,7 @@ void initialize(const ProviderConfig &config) {
         g_state = std::move(state);
         g_executor = std::move(executor);
     }
+    start_compensation_worker();
 
     for (const std::string &device_id : active_ids) {
         const i2c::Status refresh_status = refresh_device_sample(device_id);
@@ -770,7 +850,10 @@ i2c::Status refresh_device_sample(const std::string &device_id) {
             it->sample.last_error.clear();
             ++it->sample.success_count;
             ++it->sample.sequence;
-            compensation_due = it->sample.success_count % kCompensationCheckEvery == 0;
+            // Offset by the device's place, so devices come due on different
+            // polls rather than all on one.
+            const auto offset = static_cast<uint32_t>(it - g_state.active_devices.begin());
+            compensation_due = (it->sample.success_count + offset) % kCompensationCheckEvery == 0;
         } else {
             it->sample.last_read_ok = false;
             it->sample.last_error = status.message;
@@ -789,12 +872,10 @@ i2c::Status refresh_device_sample(const std::string &device_id) {
         logging::warning(cadence_warning);
     }
     // A probe that lost power has lost its compensation and says nothing
-    // about it, so the provider looks: about once a minute (#146).
+    // about it, so the provider looks: about once a minute (#146). Between
+    // polls, not inside this read, which a poll is waiting on (#190).
     if (compensation_due) {
-        const i2c::Status check = check_compensation(device_id);
-        if (!check.is_ok()) {
-            logging::warning(std::format("compensation check failed for device '{}': {}", device_id, check.message));
-        }
+        check_compensation_later(device_id, std::chrono::milliseconds(sample_interval_ms(config) / 2));
     }
     return status;
 }
