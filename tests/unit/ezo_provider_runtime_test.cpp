@@ -320,6 +320,33 @@ TEST(EzoProviderRuntimeTest, ABusThatWillNotOpenExcludesEveryDevice) {
 #endif
 }
 
+// The compensation read-back once a minute ran inside the read that made it
+// due, so the runtime's poll waited for it and overran its interval (#190).
+// It now runs as its own job between polls: every read submits one job.
+TEST(EzoProviderRuntimeTest, TheCompensationCheckRunsBetweenReadsNotInsideOne) {
+    auto config = make_mock_config();
+    // Instant mock reads: the whole loop ends well inside the half interval
+    // the check waits, so a job counted during a read is that read's own.
+    config.bus_path = "mock://compensation-deferred";
+    config.sample_interval_ms = 1000;
+    anolis_provider_ezo::runtime::reset();
+    anolis_provider_ezo::runtime::initialize(config);
+    auto submitted = [] { return anolis_provider_ezo::runtime::snapshot().i2c_metrics.submitted; };
+
+    for (uint32_t i = 0; i < anolis_provider_ezo::runtime::kCompensationCheckEvery; ++i) {
+        const auto before = submitted();
+        ASSERT_TRUE(anolis_provider_ezo::runtime::refresh_device_sample("do0").is_ok());
+        ASSERT_EQ(submitted() - before, 1U) << "read " << i << " also ran the compensation check";
+    }
+    const auto after_reads = submitted();
+    // Half a sample interval after the read that made it due.
+    std::this_thread::sleep_for(std::chrono::milliseconds(config.sample_interval_ms));
+    const auto later = submitted();
+    anolis_provider_ezo::runtime::reset();
+
+    EXPECT_EQ(later - after_reads, 1U) << "the check did not run between reads";
+}
+
 TEST(EzoProviderRuntimeTest, MissingBusStaysUpNotReady) {
     // A real (non-mock) bus path that does not exist: the executor is never
     // started, every configured device is excluded with the reason, and
@@ -1211,6 +1238,12 @@ TEST(EzoCompensationTest, AProbeThatLosesItsCompensationGetsItBack) {
     ASSERT_TRUE(rt.call("ph0", rt_ns::kFunctionSetCompensation, comp_args({{"temperature_c", 37.0}})).ok);
     for (uint32_t i = 0; i < rt_ns::kCompensationCheckEvery; ++i) {
         ASSERT_TRUE(rt_ns::refresh_device_sample("ph0").is_ok());
+    }
+    // The check runs half a sample interval after the read that made it due.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (rt.device_health("ph0").metrics.at("compensation_reapplied_count") == "0" &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     EXPECT_DOUBLE_EQ(comp_value(rt, "ph0", "ph_temperature_compensation_c"), 37.0);
     EXPECT_EQ(rt.device_health("ph0").metrics.at("compensation_reapplied_count"), "1");
