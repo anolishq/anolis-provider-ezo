@@ -477,8 +477,12 @@ void shutdown() {
 
 void reset() {
     shutdown();
+    // Assigned from a static, not a temporary: GCC 15 at -O2 reports the
+    // temporary's string members as maybe-uninitialized here, a false
+    // positive that -Werror makes a build failure.
+    static const RuntimeState kFresh{};
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_state = RuntimeState{};
+    g_state = kFresh;
 }
 
 void initialize(const ProviderConfig &config) {
