@@ -320,6 +320,26 @@ TEST(EzoProviderRuntimeTest, ABusThatWillNotOpenExcludesEveryDevice) {
 #endif
 }
 
+// A bus path the claim key refuses (whitespace, or a symlink resolving to a
+// name with whitespace) excludes each device with why; it does not escape
+// initialize and end the provider (#137).
+TEST(EzoProviderRuntimeTest, ABusPathTheClaimKeyRefusesExcludesEveryDevice) {
+    auto config = make_mock_config();
+    config.bus_path = "mock://a b";
+
+    anolis_provider_ezo::runtime::reset();
+    ASSERT_NO_THROW(anolis_provider_ezo::runtime::initialize(config));
+    const anolis_provider_ezo::EzoProviderRuntime rt;
+    const auto r = rt.readiness();
+    anolis_provider_ezo::runtime::reset();
+
+    EXPECT_FALSE(r.ready);
+    ASSERT_EQ(r.failed_devices.size(), 2U);
+    for (const auto& failed : r.failed_devices) {
+        EXPECT_NE(failed.reason.find("whitespace"), std::string::npos) << failed.reason;
+    }
+}
+
 TEST(EzoProviderRuntimeTest, MissingBusStaysUpNotReady) {
     // A real (non-mock) bus path that does not exist: the executor is never
     // started, every configured device is excluded with the reason, and

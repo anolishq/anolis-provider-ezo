@@ -29,6 +29,8 @@ cfg::Schema build_schema() {
     hardware.field(cfg::string_field("bus_path")
                        .required()
                        .non_empty()
+                       // The device claim key cannot hold whitespace (#137).
+                       .pattern("^\\S+$")
                        .title("I2C bus path")
                        .placeholder("/dev/i2c-1 or mock://name"));
     hardware.field(cfg::integer_field("query_delay_us")

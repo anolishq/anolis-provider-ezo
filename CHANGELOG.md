@@ -23,6 +23,11 @@ All notable changes to `anolis-provider-ezo` are documented in this file.
 
 ### Fixed
 
+- A `hardware.bus_path` with whitespace, such as `mock://a b`, fails
+  `--check-config` and the config schema now says why (#137). It passed both,
+  then the provider exited at startup when the claim key refused it. A device
+  whose claim key is refused at startup, as for a symlink that resolves to a
+  name with whitespace, is excluded with the reason; the provider stays up.
 - A bus that the host check passes but that fails to open at startup now
   excludes every configured device with the open failure as its reason, as an
   unmet host requirement does. Readiness reported no failed devices in that
