@@ -475,15 +475,22 @@ void shutdown() {
     }
 }
 
+// GCC 15 at -O3 reports a default-constructed RuntimeState's strings as
+// maybe-uninitialized here, a false positive (every member has a default)
+// that -Werror makes a build failure; reshaping the assignment moves the
+// report, not removes it. GCC only.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 void reset() {
     shutdown();
-    // Assigned from a static, not a temporary: GCC 15 at -O2 reports the
-    // temporary's string members as maybe-uninitialized here, a false
-    // positive that -Werror makes a build failure.
-    static const RuntimeState kFresh{};
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_state = kFresh;
+    g_state = RuntimeState{};
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 void initialize(const ProviderConfig &config) {
     reset();
