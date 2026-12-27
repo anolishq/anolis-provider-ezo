@@ -11,6 +11,11 @@
 #include <string>
 #include <vector>
 
+#include "anolis/deviceprovider/v1/health.pb.h"
+#include "anolis/deviceprovider/v1/status.pb.h"
+#include "anolis/deviceprovider/v1/telemetry.pb.h"
+#include "anolis/deviceprovider/v1/types.pb.h"
+#include "anolis/deviceprovider/v1/value.pb.h"
 #include "anolis/provider_sdk/host_check.hpp"
 #include "anolis/provider_sdk/quality.hpp"
 #include "anolis/provider_sdk/result.hpp"
@@ -20,7 +25,6 @@
 #include "devices/common/sample_helpers.hpp"
 #include "i2c/ezo_i2c_bridge.hpp"
 #include "logging/logger.hpp"
-#include "protocol.pb.h"
 
 extern "C" {
 #include "ezo_control.h"
