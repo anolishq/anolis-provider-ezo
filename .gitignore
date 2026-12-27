@@ -57,3 +57,6 @@ working/
 
 # Log files
 *.log
+
+# vcpkg
+vcpkg_installed/
