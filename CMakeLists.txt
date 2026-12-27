@@ -76,8 +76,8 @@ else()
     endif()
 endif()
 
-# The shared SDK owns the anolis-protocol pin + the `adpp_proto` re-export (and the
-# `protocol.pb.h` shim), so ezo no longer declares them — a second `adpp_proto`
+# The shared SDK owns the anolis-protocol pin + the `adpp_proto` re-export, so
+# ezo no longer declares them — a second `adpp_proto`
 # target / divergent pin would be a hard error. Consumed as source (pinned release
 # tarball); local dev overrides with -DFETCHCONTENT_SOURCE_DIR_ANOLIS_PROVIDER_SDK=<path>.
 FetchContent_Declare(

@@ -11,12 +11,12 @@
 #include <string>
 #include <vector>
 
+#include "anolis/deviceprovider/v1/types.pb.h"
 #include "anolis/provider_sdk/host_check.hpp"
 #include "config/provider_config.hpp"
 #include "devices/common/compensation.hpp"
 #include "devices/common/signal_sample.hpp"
 #include "i2c/bus_executor.hpp"
-#include "protocol.pb.h"
 
 namespace anolis_provider_ezo::runtime {
 

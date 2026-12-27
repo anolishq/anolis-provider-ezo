@@ -17,12 +17,15 @@
 #include <unistd.h>
 #endif
 
+#include "anolis/deviceprovider/v1/health.pb.h"
+#include "anolis/deviceprovider/v1/status.pb.h"
+#include "anolis/deviceprovider/v1/telemetry.pb.h"
+#include "anolis/deviceprovider/v1/value.pb.h"
 #include "anolis/provider_sdk/host_check.hpp"
 #include "anolis/provider_sdk/result.hpp"
 #include "config/provider_config.hpp"
 #include "core/host_check.hpp"
 #include "core/runtime_state.hpp"
-#include "protocol.pb.h"
 
 // EzoProviderRuntime tests — preserve the ezo-specific coverage lost when
 // core/handlers.cpp moved to the SDK: the D1 read conversion (SignalSample ->

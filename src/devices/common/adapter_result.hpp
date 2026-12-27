@@ -16,7 +16,8 @@
 #include <string>
 #include <vector>
 
-#include "protocol.pb.h"
+#include "anolis/deviceprovider/v1/status.pb.h"
+#include "anolis/deviceprovider/v1/telemetry.pb.h"
 
 namespace anolis_provider_ezo::devices {
 
