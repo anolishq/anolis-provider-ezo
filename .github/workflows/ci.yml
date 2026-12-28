@@ -106,7 +106,7 @@ jobs:
     name: Docs
     needs: [changes]
     if: needs.changes.outputs.docs == 'true'
-    uses: anolishq/.github/.github/workflows/docs-check.yml@b58b9bb03d10b2930fd752f9407aebdabb167bbc # v3
+    uses: anolishq/.github/.github/workflows/docs-check.yml@d6a4ef6b37d19bf0b2a3e23db505014ed21b74f1 # v3
 
   build-and-test:
     name: ${{ matrix.name }}
@@ -158,7 +158,7 @@ jobs:
           sudo apt-get install -y cmake ninja-build g++
 
       - name: Setup vcpkg
-        uses: anolishq/.github/.github/actions/setup-vcpkg@b58b9bb03d10b2930fd752f9407aebdabb167bbc # v3.6
+        uses: anolishq/.github/.github/actions/setup-vcpkg@d6a4ef6b37d19bf0b2a3e23db505014ed21b74f1 # v3.7
         with:
           r2-endpoint: ${{ vars.VCPKG_R2_ENDPOINT }}
           r2-bucket: ${{ vars.VCPKG_R2_BUCKET }}
@@ -212,7 +212,7 @@ jobs:
       # a release ships. The cache key is named by `triplet`, not by what
       # the preset builds, so the two have to agree.
       - name: Setup vcpkg
-        uses: anolishq/.github/.github/actions/setup-vcpkg@b58b9bb03d10b2930fd752f9407aebdabb167bbc # v3.6
+        uses: anolishq/.github/.github/actions/setup-vcpkg@d6a4ef6b37d19bf0b2a3e23db505014ed21b74f1 # v3.7
         with:
           r2-endpoint: ${{ vars.VCPKG_R2_ENDPOINT }}
           r2-bucket: ${{ vars.VCPKG_R2_BUCKET }}
@@ -248,7 +248,7 @@ jobs:
   version-sync:
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
-    uses: anolishq/.github/.github/workflows/version-sync.yml@b58b9bb03d10b2930fd752f9407aebdabb167bbc # v3
+    uses: anolishq/.github/.github/workflows/version-sync.yml@d6a4ef6b37d19bf0b2a3e23db505014ed21b74f1 # v3
     with:
       python-version: '3.12'
       working-directory: '.'
@@ -276,7 +276,7 @@ jobs:
     if: needs.changes.outputs.cpp == 'true'
     permissions:
       contents: read
-    uses: anolishq/.github/.github/workflows/clang-tidy-diff.yml@b58b9bb03d10b2930fd752f9407aebdabb167bbc # v3.6
+    uses: anolishq/.github/.github/workflows/clang-tidy-diff.yml@d6a4ef6b37d19bf0b2a3e23db505014ed21b74f1 # v3.7
     secrets: inherit
     with:
       configure-preset: ci-linux-release
@@ -301,6 +301,6 @@ jobs:
       - name: Evaluate job results
         run: |
           echo "Job results: ${{ toJSON(needs.*.result) }}"
-      - uses: anolishq/.github/.github/actions/require-needs-passed@b58b9bb03d10b2930fd752f9407aebdabb167bbc # v3
+      - uses: anolishq/.github/.github/actions/require-needs-passed@d6a4ef6b37d19bf0b2a3e23db505014ed21b74f1 # v3
         with:
           results: ${{ join(needs.*.result, ' ') }}
