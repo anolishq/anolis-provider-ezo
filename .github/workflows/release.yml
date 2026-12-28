@@ -33,3 +33,4 @@ jobs:
       # The docs site reads metrics.json from the release.
       extra-artifact: metrics-${{ github.event.repository.name }}-${{ github.run_number }}
       extra-files: metrics.json
+      check-hardening: true

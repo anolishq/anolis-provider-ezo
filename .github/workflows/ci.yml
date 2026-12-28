@@ -100,6 +100,7 @@ jobs:
     with:
       version: ${{ needs.release-build.outputs.version }}
       dry-run: true
+      check-hardening: true
 
   docs:
     name: Docs

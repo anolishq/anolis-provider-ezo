@@ -12,6 +12,11 @@ All notable changes to `anolis-provider-ezo` are documented in this file.
 - Releases no longer include `manifest.json` and `manifest-linux-arm64.json`.
   `SHA256SUMS` has the same checksums, and now covers the config schema
   files too.
+- A release fails when a binary lacks the hardening its compiler adds by
+  default: a position-independent executable, full RELRO, a non-executable
+  stack, the stack protector and fortified libc calls (anolishq/anolis#97).
+  The released binaries have all of these. The dry run on a pull request
+  checks them too.
 
 ### Documentation
 
