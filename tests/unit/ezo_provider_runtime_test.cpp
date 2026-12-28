@@ -21,6 +21,7 @@
 #include "anolis/deviceprovider/v1/status.pb.h"
 #include "anolis/deviceprovider/v1/telemetry.pb.h"
 #include "anolis/deviceprovider/v1/value.pb.h"
+#include "anolis/provider_sdk/handlers.hpp"
 #include "anolis/provider_sdk/host_check.hpp"
 #include "anolis/provider_sdk/result.hpp"
 #include "config/provider_config.hpp"
@@ -371,6 +372,14 @@ TEST(EzoProviderRuntimeTest, MissingBusStaysUpNotReady) {
     EXPECT_EQ(*h.state, adpp::ProviderHealth::STATE_DEGRADED);
     ASSERT_TRUE(h.message.has_value());
     EXPECT_NE(h.message->find("i2c.bus_present"), std::string::npos) << *h.message;
+
+    // What the runtime gets: the SDK computes DEGRADED from the excluded
+    // devices too, and must not replace the reason with its own.
+    adpp::Response response;
+    anolis::provider_sdk::handlers::handle_get_health({}, response, rt);
+    const auto& provider = response.get_health().provider();
+    EXPECT_EQ(provider.state(), adpp::ProviderHealth::STATE_DEGRADED);
+    EXPECT_NE(provider.message().find("i2c.bus_present"), std::string::npos) << provider.message();
 
     anolis_provider_ezo::runtime::reset();
 }

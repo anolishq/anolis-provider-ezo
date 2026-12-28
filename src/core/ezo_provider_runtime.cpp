@@ -450,7 +450,6 @@ sdk::ProviderMetadata EzoProviderRuntime::metadata() const {
     meta.protocol_version = "v1";
     // The SDK's handle_hello injects transport + max_frame_bytes; supply only ezo's
     // extra advertisements (preserves the pre-migration Hello metadata).
-    meta.hello_extra["supports_wait_ready"] = "true";
     meta.hello_extra["discovery_mode"] = "manual";
     meta.hello_extra["i2c_execution_model"] = "single_executor";
     meta.hello_extra["coverage"] = "all_families";
