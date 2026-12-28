@@ -58,7 +58,8 @@ i2c::Status read_calibration_level(ezo_i2c_device_t *device, double *level_out) 
     return i2c::Status::ok();
 }
 
-i2c::Status read_compensation(ezo_i2c_device_t *device, CompensationReading *reading_out) {
+// pH takes temperature only, so that is the one value asked for.
+i2c::Status read_compensation(ezo_i2c_device_t *device, CompensationField /*field*/, CompensationReading *reading) {
     ezo_timing_hint_t hint{};
     ezo_result_t result = ezo_ph_send_temperature_query_i2c(device, &hint);
     if (result != EZO_OK) {
@@ -70,8 +71,7 @@ i2c::Status read_compensation(ezo_i2c_device_t *device, CompensationReading *rea
     if (result != EZO_OK) {
         return status_from_ezo_result(result, "read pH temperature compensation");
     }
-    *reading_out = CompensationReading{};
-    reading_out->values.temperature_c = temperature.temperature_c;
+    reading->values.temperature_c = temperature.temperature_c;
     return i2c::Status::ok();
 }
 

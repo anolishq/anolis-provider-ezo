@@ -179,7 +179,7 @@ void EzoCannedBus::delay_us(uint32_t delay_us) {
         std::this_thread::sleep_for(std::chrono::microseconds(delay_us));
     }
 }
-IoStats EzoCannedBus::io_stats_for(uint8_t) const { return IoStats{}; }
+IoStats EzoCannedBus::io_stats_for(uint8_t address) const { return io_stats_.stats_for(address); }
 
 EzoCannedBus::DeviceState &EzoCannedBus::state_for(uint8_t address) {
     auto it = devices_.find(address);
@@ -313,6 +313,7 @@ I2cStatus EzoCannedBus::write(uint8_t address, const uint8_t *tx_data, size_t tx
         return I2cStatus::failure(I2cError::InvalidArgument, "write requires tx_len>0");
     }
     record_command(state_for(address), tx_data, tx_len);
+    io_stats_.record(address, true, 1);
     return I2cStatus::ok();
 }
 
@@ -320,7 +321,9 @@ I2cStatus EzoCannedBus::read(uint8_t address, uint8_t *rx_data, size_t rx_len, s
     if (!opened_) {
         return I2cStatus::failure(I2cError::NotOpen, "bus not open");
     }
-    return answer_read(address, state_for(address), rx_data, rx_len, rx_received);
+    const I2cStatus status = answer_read(address, state_for(address), rx_data, rx_len, rx_received);
+    io_stats_.record(address, static_cast<bool>(status), 1);
+    return status;
 }
 
 I2cStatus EzoCannedBus::write_then_read(uint8_t address, const uint8_t *tx_data, size_t tx_len, uint8_t *rx_data,
@@ -341,9 +344,12 @@ I2cStatus EzoCannedBus::write_then_read(uint8_t address, const uint8_t *tx_data,
         if (rx_received != nullptr) {
             *rx_received = 0;
         }
+        io_stats_.record(address, true, 1);
         return I2cStatus::ok();
     }
-    return answer_read(address, state, rx_data, rx_len, rx_received);
+    const I2cStatus status = answer_read(address, state, rx_data, rx_len, rx_received);
+    io_stats_.record(address, static_cast<bool>(status), 1);
+    return status;
 }
 
 }  // namespace anolis_provider_ezo::i2c

@@ -138,9 +138,9 @@ constexpr uint32_t kFunctionClearCalibration = 5;
 // pH and DO compensation (#146).
 constexpr uint32_t kFunctionSetCompensation = 6;
 
-// Every this many successful samples, a device's compensation is read back and
-// sent again if the probe has lost it: about once a minute at the default
-// 2500 ms sample interval.
+// Every this many successful samples, each of a device's compensation values has
+// been read back, one per check, and the set values sent again if the probe has
+// lost one: about once a minute at the default 2500 ms sample interval.
 constexpr uint32_t kCompensationCheckEvery = 24;
 
 /** @brief Reset global runtime state and stop any running executor. */
@@ -214,7 +214,8 @@ i2c::Status refresh_calibration_level(const std::string &device_id);
  * A no-op for a family without compensation. On a failed read the values
  * become unknown rather than keeping the last ones read.
  */
-i2c::Status check_compensation(const std::string &device_id);
+i2c::Status check_compensation(const std::string &device_id,
+                               std::optional<devices::CompensationField> only = std::nullopt);
 
 /** @brief Record values a set_compensation call applied, to be re-sent if lost. */
 void remember_compensation(const std::string &device_id, const devices::Compensation &values);

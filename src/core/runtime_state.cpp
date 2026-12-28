@@ -18,9 +18,11 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "anolis/provider_sdk/claims.hpp"
 #include "anolis/provider_sdk/i2c/claims.hpp"
@@ -427,6 +429,39 @@ bool holds_all(const devices::Compensation &set, const devices::Compensation &re
            holds(set.pressure_kpa, read.pressure_kpa, kPressureTolerance);
 }
 
+// The compensation values a family takes, in the order they are checked.
+std::vector<devices::CompensationField> compensation_fields(const devices::DeviceAdapter &adapter) {
+    std::vector<devices::CompensationField> fields;
+    if (adapter.temperature_compensation_signal >= 0) {
+        fields.push_back(devices::CompensationField::Temperature);
+    }
+    if (adapter.salinity_compensation_signal >= 0) {
+        fields.push_back(devices::CompensationField::Salinity);
+    }
+    if (adapter.pressure_compensation_signal >= 0) {
+        fields.push_back(devices::CompensationField::Pressure);
+    }
+    return fields;
+}
+
+// The compensation value the `count`th sample of the device at `index` is due
+// to check, if any. One value at a time, because the runtime's poll waits for
+// the query (#190), and each value once in kCompensationCheckEvery samples.
+// The index keeps two devices' checks off the same poll.
+std::optional<devices::CompensationField> compensation_due(const devices::DeviceAdapter &adapter, uint64_t count,
+                                                           std::size_t index) {
+    const std::vector<devices::CompensationField> fields = compensation_fields(adapter);
+    if (fields.empty()) {
+        return std::nullopt;
+    }
+    const uint64_t step = kCompensationCheckEvery / fields.size();
+    const uint64_t turn = count + index;
+    if (turn % step != 0) {
+        return std::nullopt;
+    }
+    return fields[(turn / step) % fields.size()];
+}
+
 std::string build_startup_message(const RuntimeState &state) {
     std::ostringstream out;
     out << "startup complete: active=" << state.active_devices.size() << ", excluded=" << state.excluded_devices.size()
@@ -730,7 +765,7 @@ i2c::Status refresh_device_sample(const std::string &device_id) {
     // while holding g_mutex would stall every snapshot, health query and job
     // submission in the provider.
     std::string cadence_warning;
-    bool compensation_due = false;
+    std::optional<devices::CompensationField> check_field;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         auto it = find_active_device_unlocked(g_state.active_devices, device_id);
@@ -790,7 +825,8 @@ i2c::Status refresh_device_sample(const std::string &device_id) {
             it->sample.last_error.clear();
             ++it->sample.success_count;
             ++it->sample.sequence;
-            compensation_due = it->sample.success_count % kCompensationCheckEvery == 0;
+            check_field = compensation_due(devices::adapter_for(spec.type), it->sample.success_count,
+                                           static_cast<std::size_t>(it - g_state.active_devices.begin()));
         } else {
             it->sample.last_read_ok = false;
             it->sample.last_error = status.message;
@@ -809,9 +845,9 @@ i2c::Status refresh_device_sample(const std::string &device_id) {
         logging::warning(cadence_warning);
     }
     // A probe that lost power has lost its compensation and says nothing
-    // about it, so the provider looks: about once a minute (#146).
-    if (compensation_due) {
-        const i2c::Status check = check_compensation(device_id);
+    // about it, so the provider looks: each value about once a minute (#146).
+    if (check_field) {
+        const i2c::Status check = check_compensation(device_id, check_field);
         if (!check.is_ok()) {
             logging::warning(std::format("compensation check failed for device '{}': {}", device_id, check.message));
         }
@@ -866,10 +902,11 @@ i2c::Status refresh_calibration_level(const std::string &device_id) {
     return status;
 }
 
-i2c::Status check_compensation(const std::string &device_id) {
+i2c::Status check_compensation(const std::string &device_id, std::optional<devices::CompensationField> only) {
     ProviderConfig config;
     DeviceSpec spec;
     devices::Compensation set;
+    devices::CompensationReading last;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         auto it = find_active_device_unlocked(g_state.active_devices, device_id);
@@ -879,6 +916,10 @@ i2c::Status check_compensation(const std::string &device_id) {
         config = g_state.config;
         spec = it->spec;
         set = it->compensation_set;
+        last = it->compensation_read;
+        if (!it->compensation_error.empty() || last.values.empty()) {
+            only.reset();  // nothing to add one value to: read them all
+        }
     }
     const devices::DeviceAdapter &adapter = devices::adapter_for(spec.type);
     const auto reader = adapter.read_compensation;
@@ -887,24 +928,39 @@ i2c::Status check_compensation(const std::string &device_id) {
         return i2c::Status::ok();
     }
 
-    // Read; if a set value is gone, send the set values and read again. One
-    // job, so no other command lands between the read and the re-send.
+    // Read; if a set value is gone, send the set values and read them all
+    // again. One job, so no other command lands between the read and the
+    // re-send.
     struct Outcome {
         devices::CompensationReading reading;
         bool reapplied = false;
     };
     auto outcome = std::make_shared<Outcome>();
+    const std::vector<devices::CompensationField> all = compensation_fields(adapter);
+    const std::vector<devices::CompensationField> first = only ? std::vector{*only} : all;
+    if (only) {
+        outcome->reading = std::move(last);
+    }
     // Up to nine commands: three queries, three sets and the three queries again.
     const int timeout_ms = std::max(config.timeout_ms, 9 * query_latency_ms(config) + 1500);
     i2c::Status status = submit_i2c_job(
         "compensation:" + device_id, std::chrono::milliseconds(timeout_ms),
-        [outcome, spec, set, reader, writer](i2c::I2cBus &bus) {
+        [outcome, spec, set, reader, writer, all, first](i2c::I2cBus &bus) {
             i2c::EzoDeviceBinding binding;
             i2c::Status bind_status = i2c::bind_ezo_i2c_device(bus, static_cast<uint8_t>(spec.address), binding);
             if (!bind_status.is_ok()) {
                 return bind_status;
             }
-            i2c::Status read_status = reader(&binding.device, &outcome->reading);
+            const auto read = [&](const std::vector<devices::CompensationField> &fields) {
+                for (const devices::CompensationField field : fields) {
+                    i2c::Status field_status = reader(&binding.device, field, &outcome->reading);
+                    if (!field_status.is_ok()) {
+                        return field_status;
+                    }
+                }
+                return i2c::Status::ok();
+            };
+            i2c::Status read_status = read(first);
             if (!read_status.is_ok() || holds_all(set, outcome->reading.values)) {
                 return read_status;
             }
@@ -914,7 +970,7 @@ i2c::Status check_compensation(const std::string &device_id) {
                                    "probe lost its compensation and sending it again failed: " + write_status.message);
             }
             outcome->reapplied = true;
-            return reader(&binding.device, &outcome->reading);
+            return read(all);
         });
 
     bool reapplied = false;

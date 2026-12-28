@@ -7,6 +7,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <string>
 #include <thread>
@@ -1252,6 +1253,61 @@ TEST(EzoCompensationTest, AProbeThatLosesItsCompensationGetsItBack) {
     EXPECT_DOUBLE_EQ(comp_value(rt, "ph0", "ph_temperature_compensation_c"), 37.0);
     EXPECT_EQ(rt.device_health("ph0").metrics.at("compensation_reapplied_count"), "1");
     anolis_provider_ezo::runtime::reset();
+}
+
+// The runtime's poll waits for a check, so no read runs more than one query
+// for one (#190), and two devices' checks fall on different polls.
+TEST(EzoCompensationTest, ACheckReadsOneValueAndNoTwoDevicesOnOnePoll) {
+    auto rt = make_runtime_on("mock://comp-one-value");
+    const auto state = rt_ns::snapshot();
+    // One command is a write and a read of its response.
+    const std::map<std::string, uint64_t> sample_operations = {{"ph0", 2}, {"do0", 4}};  // R; O,? and R
+    constexpr uint64_t kOneQuery = 2;
+
+    std::map<std::string, int> checks;
+    for (uint32_t poll = 0; poll < 2 * rt_ns::kCompensationCheckEvery; ++poll) {
+        int checks_in_poll = 0;
+        for (const auto& [id, sample] : sample_operations) {
+            const auto address = static_cast<uint8_t>(active(state, id)->spec.address);
+            const auto before = rt_ns::io_stats_for(address).ok;
+            ASSERT_TRUE(rt_ns::refresh_device_sample(id).is_ok());
+            const auto used = rt_ns::io_stats_for(address).ok - before;
+            if (used != sample) {
+                ASSERT_EQ(used, sample + kOneQuery) << id << " at poll " << poll;
+                ++checks[id];
+                ++checks_in_poll;
+            }
+        }
+        EXPECT_LE(checks_in_poll, 1) << "poll " << poll;
+    }
+    EXPECT_EQ(checks["ph0"], 2) << "temperature, once in kCompensationCheckEvery samples";
+    EXPECT_EQ(checks["do0"], 6) << "temperature, salinity and pressure, each as often";
+    anolis_provider_ezo::runtime::reset();
+}
+
+// Each value is looked at in its turn: whichever one was set, its loss is seen
+// within kCompensationCheckEvery samples.
+TEST(EzoCompensationTest, TheLossOfAnyOneValueIsSeen) {
+    const std::vector<std::pair<const char*, double>> values = {
+        {"temperature_c", 37.0}, {"salinity_us_cm", 5000.0}, {"pressure_kpa", 95.0}};
+    for (const auto& [name, value] : values) {
+        auto rt = make_runtime_on("mock://comp-revert-one?revert_after=3");
+        // The call needs a temperature; 20 C is the default the probe reverts
+        // to, so only the value under test shows the loss.
+        auto args = comp_args({{"temperature_c", 20.0}});
+        args[name] = double_value(value);
+        ASSERT_TRUE(rt.call("do0", rt_ns::kFunctionSetCompensation, args).ok) << name;
+        for (uint32_t i = 0; i < 3 + rt_ns::kCompensationCheckEvery; ++i) {
+            ASSERT_TRUE(rt_ns::refresh_device_sample("do0").is_ok());
+        }
+        EXPECT_EQ(rt.device_health("do0").metrics.at("compensation_reapplied_count"), "1") << name;
+        const std::string signal =
+            std::string("do_") + (std::string(name) == "temperature_c"    ? "temperature_compensation_c"
+                                  : std::string(name) == "salinity_us_cm" ? "salinity_compensation_us_cm"
+                                                                          : "pressure_compensation_kpa");
+        EXPECT_DOUBLE_EQ(comp_value(rt, "do0", signal), value) << name;
+        anolis_provider_ezo::runtime::reset();
+    }
 }
 
 TEST(EzoCompensationTest, NothingSetIsNothingReapplied) {
