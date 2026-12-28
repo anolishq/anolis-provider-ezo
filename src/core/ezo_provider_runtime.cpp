@@ -450,7 +450,6 @@ sdk::ProviderMetadata EzoProviderRuntime::metadata() const {
     meta.protocol_version = "v1";
     // The SDK's handle_hello injects transport + max_frame_bytes; supply only ezo's
     // extra advertisements (preserves the pre-migration Hello metadata).
-    meta.hello_extra["supports_wait_ready"] = "true";
     meta.hello_extra["discovery_mode"] = "manual";
     meta.hello_extra["i2c_execution_model"] = "single_executor";
     meta.hello_extra["coverage"] = "all_families";
@@ -650,10 +649,10 @@ sdk::ProviderHealthExtra EzoProviderRuntime::provider_health() const {
     // the startup readiness report cannot express (it may show zero failures).
     if (!state.i2c_executor_running) {
         extra.state = adpp::ProviderHealth::STATE_DEGRADED;
-        // Name the cause when startup never ran the executor because the host
-        // cannot serve the bus.
-        extra.message = sdk::host_check::exit_code(state.host_requirements) != 0 ? state.startup_message
-                                                                                 : "i2c executor is not running";
+        // Name the cause when startup never ran the executor: the host cannot
+        // serve the bus, or the bus did not open.
+        extra.message =
+            !state.ready && !state.startup_message.empty() ? state.startup_message : "i2c executor is not running";
     }
     return extra;
 }

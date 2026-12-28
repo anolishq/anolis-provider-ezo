@@ -6,6 +6,9 @@ All notable changes to `anolis-provider-ezo` are documented in this file.
 
 ### Changed
 
+- Provider SDK 0.9.0 and with it anolis-protocol 1.11.0. Requests are handled
+  on a thread of their own, still one at a time and in arrival order. The
+  provider does not offer capability `will`.
 - A release appears only once all its files are attached. It used to be
   published first, and `SHA256SUMS` left out the arm64 tarball until a later
   step replaced it, so an arm64 install in between failed.
@@ -28,6 +31,10 @@ All notable changes to `anolis-provider-ezo` are documented in this file.
 
 ### Fixed
 
+- When the provider starts but the host cannot serve its bus, or the bus does
+  not open, `GetHealth` gives the reason in `provider.message`, such as
+  `host requirements unmet: i2c.bus_present: /dev/i2c-1 does not exist`. It said
+  `startup degraded: N of N devices failed to initialize`.
 - A `hardware.bus_path` with whitespace, such as `mock://a b`, fails
   `--check-config` and the config schema now says why (#137). It passed both,
   then the provider exited at startup when the claim key refused it. A device
