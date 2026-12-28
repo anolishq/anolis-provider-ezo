@@ -649,10 +649,10 @@ sdk::ProviderHealthExtra EzoProviderRuntime::provider_health() const {
     // the startup readiness report cannot express (it may show zero failures).
     if (!state.i2c_executor_running) {
         extra.state = adpp::ProviderHealth::STATE_DEGRADED;
-        // Name the cause when startup never ran the executor because the host
-        // cannot serve the bus.
-        extra.message = sdk::host_check::exit_code(state.host_requirements) != 0 ? state.startup_message
-                                                                                 : "i2c executor is not running";
+        // Name the cause when startup never ran the executor: the host cannot
+        // serve the bus, or the bus did not open.
+        extra.message =
+            !state.ready && !state.startup_message.empty() ? state.startup_message : "i2c executor is not running";
     }
     return extra;
 }

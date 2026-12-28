@@ -306,6 +306,8 @@ TEST(EzoProviderRuntimeTest, ABusThatWillNotOpenExcludesEveryDevice) {
     const anolis_provider_ezo::EzoProviderRuntime rt;
     const auto r = rt.readiness();
     const auto h = rt.provider_health();
+    adpp::Response response;
+    anolis::provider_sdk::handlers::handle_get_health({}, response, rt);
     anolis_provider_ezo::runtime::reset();
     fs::permissions(dir, fs::perms::owner_all);
     fs::remove_all(dir);
@@ -321,6 +323,9 @@ TEST(EzoProviderRuntimeTest, ABusThatWillNotOpenExcludesEveryDevice) {
     EXPECT_EQ(h.metrics.at("excluded_devices"), "2");
     EXPECT_TRUE(h.metrics.contains("excluded_reason.ph0"));
     EXPECT_TRUE(h.metrics.contains("excluded_reason.do0"));
+    const auto& provider = response.get_health().provider();
+    EXPECT_EQ(provider.state(), adpp::ProviderHealth::STATE_DEGRADED);
+    EXPECT_NE(provider.message().find("Permission denied"), std::string::npos) << provider.message();
 #endif
 }
 
