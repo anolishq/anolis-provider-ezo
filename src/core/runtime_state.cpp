@@ -915,6 +915,7 @@ i2c::Status refresh_calibration_level(const std::string &device_id) {
 }
 
 i2c::Status check_compensation(const std::string &device_id, std::optional<devices::CompensationField> only) {
+    const bool periodic = only.has_value();
     ProviderConfig config;
     DeviceSpec spec;
     devices::Compensation set;
@@ -1003,8 +1004,11 @@ i2c::Status check_compensation(const std::string &device_id, std::optional<devic
             ++it->compensation_reapplied_count;
             reapplied = true;
         }
-        it->compensation_check_all = !status.is_ok() || reapplied;
-        if (it->compensation_check_all) {
+        const bool wait = !status.is_ok() || reapplied;
+        // A call in the middle of the wait does not end it, so the check after
+        // it still reads every value.
+        it->compensation_check_all = wait || (it->compensation_check_all && !periodic);
+        if (wait) {
             // Leave the probe alone for the full round, as it may never answer
             // or never hold what it is sent. Every value then waited that long,
             // so the next check reads them all.

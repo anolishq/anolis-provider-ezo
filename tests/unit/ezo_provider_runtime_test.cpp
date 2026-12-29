@@ -1416,6 +1416,25 @@ TEST(EzoCompensationTest, ASecondPowerCutIsSeenAsSoonAsTheFirst) {
     anolis_provider_ezo::runtime::reset();
 }
 
+// set_compensation between the two cuts does not delay finding the second.
+TEST(EzoCompensationTest, ACallBetweenTwoPowerCutsDoesNotHideTheSecond) {
+    for (uint32_t before = 0; before < rt_ns::kCompensationCheckEvery; ++before) {
+        auto rt = make_runtime_on("mock://comp-call-between");
+        const auto args = comp_args({{"temperature_c", 37.0}});
+        ASSERT_TRUE(rt.call("do0", rt_ns::kFunctionSetCompensation, args).ok);
+        cut_power_to_do0();
+        ASSERT_LE(samples_until_reapplied(rt, 1), rt_ns::kCompensationCheckEvery);
+        for (uint32_t i = 0; i < before; ++i) {
+            (void)rt_ns::refresh_device_sample("ph0");
+            (void)rt_ns::refresh_device_sample("do0");
+        }
+        ASSERT_TRUE(rt.call("do0", rt_ns::kFunctionSetCompensation, args).ok);
+        cut_power_to_do0();
+        ASSERT_LE(samples_until_reapplied(rt, 2), rt_ns::kCompensationCheckEvery) << before << " samples before";
+    }
+    anolis_provider_ezo::runtime::reset();
+}
+
 // A re-send reads every value again, also one not set through ezo, and the
 // probe is then left alone for the full round.
 TEST(EzoCompensationTest, AReSendReadsEveryValueAndThenWaits) {
