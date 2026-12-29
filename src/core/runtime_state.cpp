@@ -446,8 +446,8 @@ std::vector<devices::CompensationField> compensation_fields(const devices::Devic
 
 // The compensation value to check after this good sample of `device`, if any,
 // planning the next one. The runtime's poll waits for the query, so a check
-// reads one value (#190), and waits until every device has been sampled since
-// the last check, which keeps two off one poll. Each value has its turn once in
+// reads one value (#190), and waits until as many samples as there are devices
+// were taken since the last check, which keeps two off one poll. Each value has its turn once in
 // kCompensationCheckEvery samples; a check that has waited as long again goes
 // ahead, so that many probes cannot hold each other's off.
 std::optional<devices::CompensationField> take_compensation_turn(RuntimeState &state, ActiveDevice &device) {
@@ -929,8 +929,8 @@ i2c::Status check_compensation(const std::string &device_id, std::optional<devic
         spec = it->spec;
         set = it->compensation_set;
         last = it->compensation_read;
-        if (!it->compensation_error.empty() || last.values.empty()) {
-            only.reset();  // nothing to add one value to: read them all
+        if (it->compensation_check_all || last.values.empty()) {
+            only.reset();
         }
     }
     const devices::DeviceAdapter &adapter = devices::adapter_for(spec.type);
@@ -1003,11 +1003,11 @@ i2c::Status check_compensation(const std::string &device_id, std::optional<devic
             ++it->compensation_reapplied_count;
             reapplied = true;
         }
-        if (!status.is_ok() || reapplied) {
-            // A failed check makes the next one read every value, and after a
-            // re-send every value was just read. Either way leave the probe
-            // alone for the full round, as it may never answer or never hold
-            // what it is sent.
+        it->compensation_check_all = !status.is_ok() || reapplied;
+        if (it->compensation_check_all) {
+            // Leave the probe alone for the full round, as it may never answer
+            // or never hold what it is sent. Every value then waited that long,
+            // so the next check reads them all.
             it->compensation_due_at = it->sample.success_count + kCompensationCheckEvery;
         }
         apply_compensation(*it);

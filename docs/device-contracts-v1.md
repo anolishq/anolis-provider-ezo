@@ -80,10 +80,12 @@ the probe answers to `T,?`, `S,?` and `P,?`: what it holds, not what was asked
 for. They are outside the default signal set. They are read at startup, after
 each `set_compensation` and DO `calibrate`, and then each value about once in 24
 samples (once a minute at the default 2500 ms interval), one value at a time;
-each sample carries the last values read. After a power cut the signals can
-therefore show values from before it for up to a minute, and DO can show some
-from before and some from after. A value not read yet is unavailable, never a
-default, and so are all of a probe's values when a read of one fails. A DO probe that reports salinity in ppt shows the salinity signal
+each sample carries the last values read. With more than a few probes a check
+can wait for the others', by up to 24 samples more. After a power cut the
+signals can therefore show values from before it until the next check, and DO
+can show some from before and some from after. A value not read yet is
+unavailable, never a default, and so are all of a probe's values when a read of
+one fails. A DO probe that reports salinity in ppt shows the salinity signal
 unavailable, since ppt does not convert to uS/cm without the solution's makeup;
 setting salinity switches the probe to uS/cm.
 

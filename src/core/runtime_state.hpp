@@ -90,6 +90,9 @@ struct ActiveDevice {
     // the family takes, and the sample count it is due at (0: not planned yet).
     std::size_t compensation_next_field = 0;
     uint64_t compensation_due_at = 0;
+    // The last check failed or sent the set values again, so the next one
+    // reads every value.
+    bool compensation_check_all = false;
 
     bool has_last_call = false;
     bool last_call_ok = false;

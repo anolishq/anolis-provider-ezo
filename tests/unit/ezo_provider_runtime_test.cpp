@@ -1359,6 +1359,86 @@ TEST(EzoCompensationTest, AFailedCheckIsNotTakenForALoss) {
     anolis_provider_ezo::runtime::reset();
 }
 
+// Sends a DO probe commands behind the provider's back.
+void send_to_do0(const std::vector<std::string>& commands) {
+    for (const std::string& command : commands) {
+        const auto status = rt_ns::submit_i2c_job(
+            "test", std::chrono::milliseconds(2000), [command](anolis_provider_ezo::i2c::I2cBus& bus) {
+                (void)bus.write(0x61, reinterpret_cast<const uint8_t*>(command.data()), command.size());
+                return anolis_provider_ezo::i2c::Status::ok();
+            });
+        ASSERT_TRUE(status.is_ok());
+    }
+}
+
+// What a power cut leaves in a DO probe.
+void cut_power_to_do0() { send_to_do0({"T,20.00", "S,0.0,uS", "P,101.30"}); }
+
+// Good samples of do0 until ezo has sent its values again `times` times.
+uint32_t samples_until_reapplied(anolis_provider_ezo::EzoProviderRuntime& rt, int times) {
+    uint32_t samples = 0;
+    while (samples < 10 * rt_ns::kCompensationCheckEvery &&
+           std::stoi(rt.device_health("do0").metrics.at("compensation_reapplied_count")) < times) {
+        (void)rt_ns::refresh_device_sample("ph0");
+        (void)rt_ns::refresh_device_sample("do0");
+        ++samples;
+    }
+    return samples;
+}
+
+// A loose supply cuts twice. The second cut is found as soon as the first,
+// whichever value was set and however soon it follows.
+TEST(EzoCompensationTest, ASecondPowerCutIsSeenAsSoonAsTheFirst) {
+    const std::vector<std::map<std::string, double>> sets = {
+        {{"temperature_c", 37.0}},
+        {{"temperature_c", 20.0}, {"salinity_us_cm", 5000.0}},
+        {{"temperature_c", 20.0}, {"pressure_kpa", 95.0}},
+    };
+    for (std::size_t set = 0; set < sets.size(); ++set) {
+        for (uint32_t between = 0; between <= 2 * rt_ns::kCompensationCheckEvery; ++between) {
+            auto rt = make_runtime_on("mock://comp-two-cuts");
+            google::protobuf::Map<std::string, adpp::Value> args;
+            for (const auto& [name, value] : sets[set]) {
+                args[name] = double_value(value);
+            }
+            ASSERT_TRUE(rt.call("do0", rt_ns::kFunctionSetCompensation, args).ok);
+            cut_power_to_do0();
+            ASSERT_LE(samples_until_reapplied(rt, 1), rt_ns::kCompensationCheckEvery) << "set " << set;
+            for (uint32_t i = 0; i < between; ++i) {
+                (void)rt_ns::refresh_device_sample("ph0");
+                (void)rt_ns::refresh_device_sample("do0");
+            }
+            cut_power_to_do0();
+            ASSERT_LE(samples_until_reapplied(rt, 2), rt_ns::kCompensationCheckEvery)
+                << "set " << set << ", " << between << " samples between";
+        }
+    }
+    anolis_provider_ezo::runtime::reset();
+}
+
+// A re-send reads every value again, also one not set through ezo, and the
+// probe is then left alone for the full round.
+TEST(EzoCompensationTest, AReSendReadsEveryValueAndThenWaits) {
+    auto rt = make_runtime_on("mock://comp-reread");
+    send_to_do0({"S,5000.0,uS"});
+    ASSERT_TRUE(rt.call("do0", rt_ns::kFunctionSetCompensation, comp_args({{"temperature_c", 37.0}})).ok);
+    ASSERT_DOUBLE_EQ(comp_value(rt, "do0", "do_salinity_compensation_us_cm"), 5000.0);
+    cut_power_to_do0();
+    ASSERT_LE(samples_until_reapplied(rt, 1), rt_ns::kCompensationCheckEvery);
+    EXPECT_DOUBLE_EQ(comp_value(rt, "do0", "do_salinity_compensation_us_cm"), 0.0);
+    uint32_t samples = 0;
+    uint64_t operations = 4;
+    while (operations == 4 && samples < 10 * rt_ns::kCompensationCheckEvery) {
+        const auto before = rt_ns::io_stats_for(0x61).ok;
+        (void)rt_ns::refresh_device_sample("ph0");
+        (void)rt_ns::refresh_device_sample("do0");
+        operations = rt_ns::io_stats_for(0x61).ok - before;
+        ++samples;
+    }
+    EXPECT_EQ(samples, rt_ns::kCompensationCheckEvery);
+    anolis_provider_ezo::runtime::reset();
+}
+
 // Each value is looked at in its turn: whichever one was set, its loss is seen
 // within kCompensationCheckEvery samples.
 TEST(EzoCompensationTest, TheLossOfAnyOneValueIsSeen) {
