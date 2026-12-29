@@ -86,6 +86,13 @@ struct ActiveDevice {
     devices::CompensationReading compensation_read;
     std::string compensation_error;
     uint64_t compensation_reapplied_count = 0;
+    // The periodic check: the value it reads next, as an index into the values
+    // the family takes, and the sample count it is due at (0: not planned yet).
+    std::size_t compensation_next_field = 0;
+    uint64_t compensation_due_at = 0;
+    // The last check failed or sent the set values again, so the next one
+    // reads every value.
+    bool compensation_check_all = false;
 
     bool has_last_call = false;
     bool last_call_ok = false;
@@ -113,6 +120,8 @@ struct ExcludedDevice {
 struct RuntimeState {
     ProviderConfig config;
     std::vector<ActiveDevice> active_devices;
+    // Samples taken of any device since the last periodic compensation check.
+    uint64_t samples_since_compensation_check = 0;
     std::vector<ExcludedDevice> excluded_devices;
     bool ready = false;
     std::string startup_message;
@@ -138,9 +147,9 @@ constexpr uint32_t kFunctionClearCalibration = 5;
 // pH and DO compensation (#146).
 constexpr uint32_t kFunctionSetCompensation = 6;
 
-// Every this many successful samples, a device's compensation is read back and
-// sent again if the probe has lost it: about once a minute at the default
-// 2500 ms sample interval.
+// Every this many successful samples, each of a device's compensation values has
+// been read back, one per check, and the set values sent again if the probe has
+// lost one: about once a minute at the default 2500 ms sample interval.
 constexpr uint32_t kCompensationCheckEvery = 24;
 
 /** @brief Reset global runtime state and stop any running executor. */
@@ -214,7 +223,8 @@ i2c::Status refresh_calibration_level(const std::string &device_id);
  * A no-op for a family without compensation. On a failed read the values
  * become unknown rather than keeping the last ones read.
  */
-i2c::Status check_compensation(const std::string &device_id);
+i2c::Status check_compensation(const std::string &device_id,
+                               std::optional<devices::CompensationField> only = std::nullopt);
 
 /** @brief Record values a set_compensation call applied, to be re-sent if lost. */
 void remember_compensation(const std::string &device_id, const devices::Compensation &values);

@@ -109,6 +109,7 @@ private:
     CannedOptions options_;
     bool opened_ = false;
     std::map<uint8_t, DeviceState> devices_;
+    anolis::provider_sdk::i2c::IoStatsMap io_stats_;
 };
 
 }  // namespace anolis_provider_ezo::i2c

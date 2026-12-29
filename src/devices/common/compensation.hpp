@@ -35,6 +35,9 @@ struct Compensation {
     bool empty() const { return !temperature_c && !salinity_us_cm && !pressure_kpa; }
 };
 
+/** @brief One compensation value, each read with a query of its own. */
+enum class CompensationField { Temperature, Salinity, Pressure };
+
 /** @brief What a probe reported for its compensation (T,?, S,?, P,?). */
 struct CompensationReading {
     Compensation values;

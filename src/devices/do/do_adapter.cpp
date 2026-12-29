@@ -93,9 +93,7 @@ i2c::Status read_calibration_level(ezo_i2c_device_t *device, double *level_out) 
     return i2c::Status::ok();
 }
 
-i2c::Status read_compensation(ezo_i2c_device_t *device, CompensationReading *reading_out) {
-    CompensationReading reading;
-
+i2c::Status read_temperature_compensation(ezo_i2c_device_t *device, CompensationReading *reading) {
     ezo_timing_hint_t hint{};
     ezo_result_t result = ezo_do_send_temperature_query_i2c(device, &hint);
     if (result != EZO_OK) {
@@ -107,10 +105,13 @@ i2c::Status read_compensation(ezo_i2c_device_t *device, CompensationReading *rea
     if (result != EZO_OK) {
         return status_from_ezo_result(result, "read DO temperature compensation");
     }
-    reading.values.temperature_c = temperature.temperature_c;
+    reading->values.temperature_c = temperature.temperature_c;
+    return i2c::Status::ok();
+}
 
-    hint = ezo_timing_hint_t{};
-    result = ezo_do_send_salinity_query_i2c(device, &hint);
+i2c::Status read_salinity_compensation(ezo_i2c_device_t *device, CompensationReading *reading) {
+    ezo_timing_hint_t hint{};
+    ezo_result_t result = ezo_do_send_salinity_query_i2c(device, &hint);
     if (result != EZO_OK) {
         return status_from_ezo_result(result, "send DO salinity compensation query");
     }
@@ -121,13 +122,18 @@ i2c::Status read_compensation(ezo_i2c_device_t *device, CompensationReading *rea
         return status_from_ezo_result(result, "read DO salinity compensation");
     }
     if (salinity.unit == EZO_DO_SALINITY_UNIT_MICROSIEMENS) {
-        reading.values.salinity_us_cm = salinity.value;
+        reading->values.salinity_us_cm = salinity.value;
+        reading->salinity_unavailable.clear();
     } else {
-        reading.salinity_unavailable = "probe reports its salinity compensation in ppt, not uS/cm";
+        reading->values.salinity_us_cm.reset();
+        reading->salinity_unavailable = "probe reports its salinity compensation in ppt, not uS/cm";
     }
+    return i2c::Status::ok();
+}
 
-    hint = ezo_timing_hint_t{};
-    result = ezo_do_send_pressure_query_i2c(device, &hint);
+i2c::Status read_pressure_compensation(ezo_i2c_device_t *device, CompensationReading *reading) {
+    ezo_timing_hint_t hint{};
+    ezo_result_t result = ezo_do_send_pressure_query_i2c(device, &hint);
     if (result != EZO_OK) {
         return status_from_ezo_result(result, "send DO pressure compensation query");
     }
@@ -137,10 +143,20 @@ i2c::Status read_compensation(ezo_i2c_device_t *device, CompensationReading *rea
     if (result != EZO_OK) {
         return status_from_ezo_result(result, "read DO pressure compensation");
     }
-    reading.values.pressure_kpa = pressure.pressure_kpa;
-
-    *reading_out = std::move(reading);
+    reading->values.pressure_kpa = pressure.pressure_kpa;
     return i2c::Status::ok();
+}
+
+i2c::Status read_compensation(ezo_i2c_device_t *device, CompensationField field, CompensationReading *reading) {
+    switch (field) {
+        case CompensationField::Temperature:
+            return read_temperature_compensation(device, reading);
+        case CompensationField::Salinity:
+            return read_salinity_compensation(device, reading);
+        case CompensationField::Pressure:
+            return read_pressure_compensation(device, reading);
+    }
+    return i2c::Status{i2c::StatusCode::InvalidArgument, "unknown compensation value"};
 }
 
 i2c::Status write_compensation(ezo_i2c_device_t *device, const Compensation &values) {
