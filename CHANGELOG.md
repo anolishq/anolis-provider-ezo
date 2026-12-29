@@ -4,6 +4,27 @@ All notable changes to `anolis-provider-ezo` are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
+0.8.0 is a minor release because the runtime can now refuse to start a machine
+that ran with 0.7.0: one where another provider uses an ezo device's address
+through a different name of the same I2C adapter. Any other working
+configuration runs unchanged.
+
+Upgrade notes for operators:
+
+- **Two providers on one address stop the start-up.** ezo now names its bus as
+  configured and as it resolves, so the runtime sees that `/dev/i2c-1` and a
+  symlink to it are one adapter (#165). Give each device its own address, or
+  configure it in one provider.
+- **The poll that overran once a minute no longer does** with a pH and a DO probe
+  at a `polling.interval_ms` of 2500 (#190). This was tested with mock probes that
+  take as long as real ones, not yet on hardware. If the runtime still logs
+  `Poll of provider ... took longer than interval` about every 60 s, report it on
+  #190.
+- **A bus ezo cannot open is reported with its reason.** Every device is excluded
+  and `provider.message` says why.
+
 ### Changed
 
 - In mock mode, a device's `io_ok` counts its bus transactions, as on hardware.
