@@ -1285,6 +1285,80 @@ TEST(EzoCompensationTest, ACheckReadsOneValueAndNoTwoDevicesOnOnePoll) {
     anolis_provider_ezo::runtime::reset();
 }
 
+// A failed sample, or a read of one device alone, shifts the devices' sample
+// counts against each other. Their checks still never share a poll.
+TEST(EzoCompensationTest, TwoDevicesChecksStayOffOnePollWhateverTheirCounts) {
+    const std::map<std::string, uint64_t> sample_operations = {{"ph0", 2}, {"do0", 4}};
+    for (const std::string ahead : {"ph0", "do0"}) {
+        for (uint32_t by = 0; by <= rt_ns::kCompensationCheckEvery; ++by) {
+            auto rt = make_runtime_on("mock://comp-drift");
+            const auto state = rt_ns::snapshot();
+            for (uint32_t i = 0; i < by; ++i) {
+                ASSERT_TRUE(rt_ns::refresh_device_sample(ahead).is_ok());
+            }
+            std::map<std::string, int> checks;
+            for (uint32_t poll = 0; poll < 4 * rt_ns::kCompensationCheckEvery; ++poll) {
+                int in_poll = 0;
+                for (const std::string id : {"ph0", "do0"}) {
+                    const auto address = static_cast<uint8_t>(active(state, id)->spec.address);
+                    const auto before = rt_ns::io_stats_for(address).ok;
+                    ASSERT_TRUE(rt_ns::refresh_device_sample(id).is_ok());
+                    if (rt_ns::io_stats_for(address).ok - before != sample_operations.at(id)) {
+                        ++checks[id];
+                        ++in_poll;
+                    }
+                }
+                ASSERT_LE(in_poll, 1) << ahead << " ahead by " << by << ", poll " << poll;
+            }
+            EXPECT_GE(checks["ph0"], 3) << ahead << " ahead by " << by;
+            EXPECT_GE(checks["do0"], 11) << ahead << " ahead by " << by;
+        }
+    }
+    anolis_provider_ezo::runtime::reset();
+}
+
+// A check after a failed one reads every value. A probe that never answers is
+// asked once in kCompensationCheckEvery samples, not at every value's turn.
+TEST(EzoCompensationTest, AProbeThatWillNotAnswerIsNotAskedMoreOften) {
+    auto rt = make_runtime_on("mock://comp-no-pressure?status=P,?:2");
+    const auto state = rt_ns::snapshot();
+    const auto address = static_cast<uint8_t>(active(state, "do0")->spec.address);
+    int checks = 0;
+    for (uint32_t i = 0; i < 3 * rt_ns::kCompensationCheckEvery; ++i) {
+        const auto before = rt_ns::io_stats_for(address).ok;
+        ASSERT_TRUE(rt_ns::refresh_device_sample("do0").is_ok());
+        checks += rt_ns::io_stats_for(address).ok - before != 4 ? 1 : 0;
+    }
+    EXPECT_GE(checks, 2);
+    EXPECT_LE(checks, 3);
+    anolis_provider_ezo::runtime::reset();
+}
+
+// A check that fails once has lost nothing: the next one reads every value and
+// finds them all, so none is sent again.
+TEST(EzoCompensationTest, AFailedCheckIsNotTakenForALoss) {
+    int recovered = 0;
+    for (int drop_after = 20; drop_after < 140; ++drop_after) {
+        auto rt = make_runtime_on("mock://comp-one-failure?drop_for=1&drop_after=" + std::to_string(drop_after));
+        if (!rt.call("do0", rt_ns::kFunctionSetCompensation,
+                     comp_args({{"temperature_c", 37.0}, {"salinity_us_cm", 5000.0}, {"pressure_kpa", 95.0}}))
+                 .ok) {
+            continue;
+        }
+        bool failed = false;
+        for (uint32_t i = 0; i < 3 * rt_ns::kCompensationCheckEvery; ++i) {
+            (void)rt_ns::refresh_device_sample("do0");
+            const auto state = rt_ns::snapshot();
+            failed = failed || !active(state, "do0")->compensation_error.empty();
+        }
+        EXPECT_EQ(rt.device_health("do0").metrics.at("compensation_reapplied_count"), "0") << drop_after;
+        EXPECT_DOUBLE_EQ(comp_value(rt, "do0", "do_pressure_compensation_kpa"), 95.0) << drop_after;
+        recovered += failed ? 1 : 0;
+    }
+    EXPECT_GT(recovered, 0) << "no offset failed a check";
+    anolis_provider_ezo::runtime::reset();
+}
+
 // Each value is looked at in its turn: whichever one was set, its loss is seen
 // within kCompensationCheckEvery samples.
 TEST(EzoCompensationTest, TheLossOfAnyOneValueIsSeen) {

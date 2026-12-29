@@ -86,6 +86,10 @@ struct ActiveDevice {
     devices::CompensationReading compensation_read;
     std::string compensation_error;
     uint64_t compensation_reapplied_count = 0;
+    // The periodic check: the value it reads next, as an index into the values
+    // the family takes, and the sample count it is due at (0: not planned yet).
+    std::size_t compensation_next_field = 0;
+    uint64_t compensation_due_at = 0;
 
     bool has_last_call = false;
     bool last_call_ok = false;
@@ -113,6 +117,8 @@ struct ExcludedDevice {
 struct RuntimeState {
     ProviderConfig config;
     std::vector<ActiveDevice> active_devices;
+    // Samples taken of any device since the last periodic compensation check.
+    uint64_t samples_since_compensation_check = 0;
     std::vector<ExcludedDevice> excluded_devices;
     bool ready = false;
     std::string startup_message;

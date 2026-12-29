@@ -444,22 +444,34 @@ std::vector<devices::CompensationField> compensation_fields(const devices::Devic
     return fields;
 }
 
-// The compensation value the `count`th sample of the device at `index` is due
-// to check, if any. One value at a time, because the runtime's poll waits for
-// the query (#190), and each value once in kCompensationCheckEvery samples.
-// The index keeps two devices' checks off the same poll.
-std::optional<devices::CompensationField> compensation_due(const devices::DeviceAdapter &adapter, uint64_t count,
-                                                           std::size_t index) {
-    const std::vector<devices::CompensationField> fields = compensation_fields(adapter);
+// The compensation value to check after this good sample of `device`, if any,
+// planning the next one. The runtime's poll waits for the query, so a check
+// reads one value (#190), and waits until every device has been sampled since
+// the last check, which keeps two off one poll. Each value has its turn once in
+// kCompensationCheckEvery samples; a check that has waited as long again goes
+// ahead, so that many probes cannot hold each other's off.
+std::optional<devices::CompensationField> take_compensation_turn(RuntimeState &state, ActiveDevice &device) {
+    const std::vector<devices::CompensationField> fields = compensation_fields(devices::adapter_for(device.spec.type));
     if (fields.empty()) {
         return std::nullopt;
     }
     const uint64_t step = kCompensationCheckEvery / fields.size();
-    const uint64_t turn = count + index;
-    if (turn % step != 0) {
+    const uint64_t count = device.sample.success_count;
+    if (device.compensation_due_at == 0) {
+        device.compensation_due_at = step;
+    }
+    if (count < device.compensation_due_at) {
         return std::nullopt;
     }
-    return fields[(turn / step) % fields.size()];
+    if (state.samples_since_compensation_check < state.active_devices.size() &&
+        count < device.compensation_due_at + kCompensationCheckEvery) {
+        return std::nullopt;
+    }
+    const devices::CompensationField field = fields[device.compensation_next_field % fields.size()];
+    ++device.compensation_next_field;
+    device.compensation_due_at = std::max(device.compensation_due_at + step, count + 1);
+    state.samples_since_compensation_check = 0;
+    return field;
 }
 
 std::string build_startup_message(const RuntimeState &state) {
@@ -773,6 +785,7 @@ i2c::Status refresh_device_sample(const std::string &device_id) {
             return make_status(i2c::StatusCode::NotFound, "unknown device_id");
         }
 
+        ++g_state.samples_since_compensation_check;
         if (status.is_ok()) {
             // The provider cannot see its consumer's poll rate, so the only
             // evidence that hardware.sample_interval_ms is wrong is the gap
@@ -825,8 +838,7 @@ i2c::Status refresh_device_sample(const std::string &device_id) {
             it->sample.last_error.clear();
             ++it->sample.success_count;
             ++it->sample.sequence;
-            check_field = compensation_due(devices::adapter_for(spec.type), it->sample.success_count,
-                                           static_cast<std::size_t>(it - g_state.active_devices.begin()));
+            check_field = take_compensation_turn(g_state, *it);
         } else {
             it->sample.last_read_ok = false;
             it->sample.last_error = status.message;
@@ -990,6 +1002,13 @@ i2c::Status check_compensation(const std::string &device_id, std::optional<devic
         if (outcome->reapplied) {
             ++it->compensation_reapplied_count;
             reapplied = true;
+        }
+        if (!status.is_ok() || reapplied) {
+            // A failed check makes the next one read every value, and after a
+            // re-send every value was just read. Either way leave the probe
+            // alone for the full round, as it may never answer or never hold
+            // what it is sent.
+            it->compensation_due_at = it->sample.success_count + kCompensationCheckEvery;
         }
         apply_compensation(*it);
     }

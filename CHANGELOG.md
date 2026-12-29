@@ -36,8 +36,9 @@ All notable changes to `anolis-provider-ezo` are documented in this file.
 - The compensation read-back that runs about once a minute (#146) reads one
   value per check, not all of them (#190). A poll waits for it, so with a pH and
   a DO probe one poll a minute waited for four more queries and overran a
-  2500 ms interval. Each value is still read once a minute, and two probes'
-  checks fall on different polls.
+  2500 ms interval. Each value is still read about once a minute, and no two
+  probes are checked on one poll. After a power cut the DO compensation signals
+  can for up to a minute show some values from before it and some from after.
 - When the provider starts but the host cannot serve its bus, or the bus does
   not open, `GetHealth` gives the reason in `provider.message`, such as
   `host requirements unmet: i2c.bus_present: /dev/i2c-1 does not exist`. It said
